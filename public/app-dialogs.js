@@ -127,15 +127,15 @@ async function openStatus() {
   if (!$('statusDlg').open) $('statusDlg').showModal();
   try {
     const [m, st, pr] = await Promise.all([api('/api/mcp'), api('/api/state'), api('/api/processes')]);
-    const dot = (cls) => `<span class="dot ${cls}"></span>`;
+    const dot = (cls) => `<span class="dot ${escapeHtml(cls)}"></span>`;
     $('statusBody').innerHTML =
-      '<h4>Background processes</h4>' + (pr.processes.length ? pr.processes.map((p) => `<div class="srow">${dot(p.running ? 'ok' : '')}<code>${escapeHtml(p.command)}</code> pid ${p.pid} · ${p.running ? 'running' : 'exited ' + p.exit_code} ${p.running ? `<button class="btn small ghost" data-kill="${escapeHtml(p.id)}">Kill</button>` : ''}</div>`).join('') : '<div class="hint-line">none (servers started by the agent with background=true show up here)</div>') +
-      '<h4>MCP servers</h4>' + (m.servers.length ? m.servers.map((s) => `<div class="srow">${dot(s.status === 'connected' ? 'ok' : s.status === 'failed' ? 'bad' : '')}<b>${escapeHtml(s.name)}</b> ${escapeHtml(s.type)} · ${escapeHtml(s.status)}${s.tools ? ` · ${s.tools} tools` : ''}${s.error ? ` — <span style="color:var(--red)">${escapeHtml(s.error)}</span>` : ''}</div>`).join('') : '<div class="hint-line">none configured — add <code>"mcp"</code> to config.json</div>') +
-      `<h4>Language servers (LSP)</h4><div class="srow">${dot(st.lsp ? 'ok' : '')}${st.lsp ? 'at least one language server is available (diagnostics after edits + lsp tool)' : 'none found on PATH — install e.g. typescript-language-server, pyright, gopls, or configure "lsp"'}</div>` +
+      '<h4>Background processes</h4>' + (pr.processes.length ? pr.processes.map((p) => `<div class="srow">${dot(p.running ? 'ok' : '')}<code>${escapeHtml(p.command)}</code> pid ${Number(p.pid)} · ${escapeHtml(p.running ? 'running' : 'exited ' + p.exit_code)} ${p.running ? `<button class="btn small ghost" data-kill="${escapeHtml(p.id)}">Kill</button>` : ''}</div>`).join('') : '<div class="hint-line">none (servers started by the agent with background=true show up here)</div>') +
+      '<h4>MCP servers</h4>' + (m.servers.length ? m.servers.map((s) => `<div class="srow">${dot(s.status === 'connected' ? 'ok' : s.status === 'failed' ? 'bad' : '')}<b>${escapeHtml(s.name)}</b> ${escapeHtml(s.type)} · ${escapeHtml(s.status)}${s.tools ? ` · ${Number(s.tools)} tools` : ''}${s.error ? ` — <span style="color:var(--red)">${escapeHtml(s.error)}</span>` : ''}</div>`).join('') : '<div class="hint-line">none configured — add <code>"mcp"</code> to config.json</div>') +
+      `<h4>Language servers (LSP)</h4><div class="srow">${dot(st.lsp ? 'ok' : '')}${escapeHtml(st.lsp ? 'at least one language server is available (diagnostics after edits + lsp tool)' : 'none found on PATH — install e.g. typescript-language-server, pyright, gopls, or configure "lsp"')}</div>` +
       '<h4>Skills</h4>' + (st.skills.length ? st.skills.map((s) => `<div class="srow"><b>${escapeHtml(s.name)}</b> ${escapeHtml(s.description)}</div>`).join('') : '<div class="hint-line">none — add folders with SKILL.md under ~/.studio/&lt;project&gt;/skills/</div>') +
       '<h4>Commands</h4>' + st.commands.map((c) => `<div class="srow"><b>/${escapeHtml(c.name)}</b> ${escapeHtml(c.description)}</div>`).join('');
     $('statusBody').querySelectorAll('[data-kill]').forEach((b) => b.addEventListener('click', async () => {
-      await api(`/api/processes/${b.dataset.kill}`, { method: 'DELETE' }).catch((e) => alert(e.message));
+      await api(`/api/processes/${encodeURIComponent(b.dataset.kill)}`, { method: 'DELETE' }).catch((e) => alert(e.message));
       openStatus();
     }));
   } catch (err) { $('statusBody').textContent = err.message; }
@@ -286,8 +286,8 @@ function turnStart(idx) {
 }
 
 async function rewindAndSend(userIdx, text, attachments) {
-  await api(`/api/sessions/${state.sessionId}/rewind`, { method: 'POST', body: JSON.stringify({ index: userIdx }) });
-  renderSession(await api(`/api/sessions/${state.sessionId}`));
+  await api(`/api/sessions/${encodeURIComponent(state.sessionId)}/rewind`, { method: 'POST', body: JSON.stringify({ index: userIdx }) });
+  renderSession(await api(`/api/sessions/${encodeURIComponent(state.sessionId)}`));
   addMessage('note', '↩ conversation rewound to this point (files the agent changed afterwards were kept — use Undo to revert those)').className = 'note';
   sendChat(text, { attachments, attachmentMeta: attachments.length ? attachments : undefined });
 }
@@ -321,8 +321,8 @@ async function saveEdit() {
       if (!text.trim() && !atts.length) return;
       await rewindAndSend(idx, text.trim(), atts);
     } else {
-      await api(`/api/sessions/${state.sessionId}/messages/${idx}`, { method: 'PATCH', body: JSON.stringify({ content: text }) });
-      renderSession(await api(`/api/sessions/${state.sessionId}`));
+      await api(`/api/sessions/${encodeURIComponent(state.sessionId)}/messages/${encodeURIComponent(idx)}`, { method: 'PATCH', body: JSON.stringify({ content: text }) });
+      renderSession(await api(`/api/sessions/${encodeURIComponent(state.sessionId)}`));
       flash('reply updated');
     }
   } catch (err) { setStatus(err.message, 'err'); }
@@ -375,7 +375,7 @@ const BUILTINS = [
 function exportSession(fmt = 'md') {
   if (!state.sessionId) { addMessage('note', 'nothing to export yet — start a session first').className = 'note'; return; }
   const a = document.createElement('a');
-  a.href = `/api/sessions/${state.sessionId}/export?format=${fmt === 'json' ? 'json' : 'md'}`;
+  a.href = `/api/sessions/${encodeURIComponent(state.sessionId)}/export?format=${encodeURIComponent(fmt === 'json' ? 'json' : 'md')}`;
   a.download = '';
   document.body.appendChild(a);
   a.click();
@@ -388,14 +388,14 @@ async function openSummaries() {
   $('summariesBody').innerHTML = '<div class="hint-line">loading…</div>';
   if (!$('summariesDlg').open) $('summariesDlg').showModal();
   try {
-    const r = await api(`/api/sessions/${state.sessionId}/summaries`);
+    const r = await api(`/api/sessions/${encodeURIComponent(state.sessionId)}/summaries`);
     if (!r.summaries.length) {
       $('summariesBody').innerHTML = '<div class="hint-line">No summaries yet. They appear here when the context fills up (or after <b>Compact</b>).</div>';
       return;
     }
     $('summariesBody').innerHTML =
       '<div class="hint-line">Older messages are replaced by a summary in the model\'s context, but nothing is lost: <code>/export</code> gives the complete session.</div>' +
-      r.summaries.map((s, i) => `<details class="sum" ${i === r.summaries.length - 1 ? 'open' : ''}><summary><b>#${s.n}</b> · ${escapeHtml(new Date(s.ts).toLocaleString())}${s.covered ? ` · covers ${s.covered} messages` : ''}${s.legacy ? ' · current' : ''}</summary><div class="md">${window.renderMarkdown(s.text)}</div></details>`).join('');
+      r.summaries.map((s, i) => `<details class="sum" ${i === r.summaries.length - 1 ? 'open' : ''}><summary><b>#${Number(s.n)}</b> · ${escapeHtml(new Date(s.ts).toLocaleString())}${s.covered ? ` · covers ${Number(s.covered)} messages` : ''}${s.legacy ? ' · current' : ''}</summary><div class="md">${window.renderMarkdown(s.text)}</div></details>`).join('');
   } catch (err) { $('summariesBody').textContent = err.message; }
 }
 

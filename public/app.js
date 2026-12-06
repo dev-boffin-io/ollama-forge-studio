@@ -254,12 +254,12 @@ async function loadSessions() {
     li.className = s.id === state.sessionId ? 'active' : '';
     li.innerHTML =
       `<div class="top"><span class="title">${escapeHtml(s.title)}</span><span class="del" title="Delete">✕</span></div>` +
-      `<div class="meta"><span class="agent-badge ${escapeHtml(s.agent)}">${escapeHtml(s.agent)}</span><span>${s.running ? '<b style="color:var(--amber)">● running</b>' : ago(s.updatedAt) + ' ago'}</span><span>${s.messageCount} msgs</span></div>`;
+      `<div class="meta"><span class="agent-badge ${escapeHtml(s.agent)}">${escapeHtml(s.agent)}</span><span>${s.running ? '<b style="color:var(--amber)">● running</b>' : escapeHtml(ago(s.updatedAt) + ' ago')}</span><span>${Number(s.messageCount)} msgs</span></div>`;
     li.addEventListener('click', () => { closePanels(); openSession(s.id); });
     li.querySelector('.del').addEventListener('click', async (e) => {
       e.stopPropagation();
       if (!confirm(`Delete session "${s.title}"?`)) return;
-      await api(`/api/sessions/${s.id}`, { method: 'DELETE' });
+      await api(`/api/sessions/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
       if (state.sessionId === s.id) newSession();
       loadSessions();
     });
@@ -301,7 +301,7 @@ function addHint() {
 
 async function openSession(id) {
   if (state.streaming) return;
-  const s = await api(`/api/sessions/${id}`);
+  const s = await api(`/api/sessions/${encodeURIComponent(id)}`);
   state.sessionId = s.id;
   if (state.agents.some((a) => a.name === s.agent)) $('agent').value = s.agent;
   setAutoActive(s.agent === 'auto' ? s.autoAgent : null);
@@ -314,7 +314,7 @@ async function openSession(id) {
   else $('metricsBadge').hidden = true;
   try { localStorage.setItem('lastSession:' + state.workDir, s.id); } catch { /* ignore */ }
   await loadSessions();
-  if (s.running && !state.streaming) startStream((signal) => fetch(`/api/sessions/${s.id}/attach`, { signal }));
+  if (s.running && !state.streaming) startStream((signal) => fetch(`/api/sessions/${encodeURIComponent(s.id)}/attach`, { signal }));
 }
 
 const RENDER_WINDOW = 60;    // messages drawn at once; older ones are one click away (long sessions froze the page otherwise)
@@ -389,14 +389,14 @@ function renderTodos(todos) {
 
 async function forkSession() {
   if (!state.sessionId) return;
-  const s = await api(`/api/sessions/${state.sessionId}/fork`, { method: 'POST', body: '{}' });
+  const s = await api(`/api/sessions/${encodeURIComponent(state.sessionId)}/fork`, { method: 'POST', body: '{}' });
   await openSession(s.id);
 }
 
 async function undoRedo(kind) {
   if (!state.sessionId || state.streaming) return;
   try {
-    const r = await api(`/api/sessions/${state.sessionId}/${kind}`, { method: 'POST', body: '{}' });
+    const r = await api(`/api/sessions/${encodeURIComponent(state.sessionId)}/${encodeURIComponent(kind)}`, { method: 'POST', body: '{}' });
     await openSession(state.sessionId);
     await loadTree();
     if (kind === 'undo') {
@@ -410,7 +410,7 @@ async function compactSession() {
   if (!state.sessionId || state.streaming) return;
   setStatus('compacting…', 'busy');
   try {
-    const r = await api(`/api/sessions/${state.sessionId}/compact`, { method: 'POST', body: '{}' });
+    const r = await api(`/api/sessions/${encodeURIComponent(state.sessionId)}/compact`, { method: 'POST', body: '{}' });
     setStatus(r.summarized ? 'compacted' : `pruned ${r.pruned} outputs`, 'ok');
     await openSession(state.sessionId);
   } catch (err) { setStatus('compact failed', 'err'); alert(err.message); }

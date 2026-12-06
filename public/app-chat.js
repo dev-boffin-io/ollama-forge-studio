@@ -347,7 +347,7 @@ async function startStream(makeFetch) {
       addMessage('note', 'This session is still running on the server — attached to it. Press Stop to interrupt.').className = 'note';
       state.streaming = false;
       clearInterval(watchdog);
-      return startStream((signal) => fetch(`/api/sessions/${state.sessionId}/attach`, { signal }));
+      return startStream((signal) => fetch(`/api/sessions/${encodeURIComponent(state.sessionId)}/attach`, { signal }));
     }
     if (!res.ok || !res.body) {
       let msg = `HTTP ${res.status}`;
@@ -373,7 +373,7 @@ async function startStream(makeFetch) {
       // otherwise (error / stopped) keep the notes on screen and only refresh the stored messages
       try {
         if (state.runDone) await openSession(state.sessionId);
-        else if (state.sessionId) state.messages = (await api(`/api/sessions/${state.sessionId}`)).messages;
+        else if (state.sessionId) state.messages = (await api(`/api/sessions/${encodeURIComponent(state.sessionId)}`)).messages;
       } catch (e) { console.warn('could not refresh the session after the run', e); }
     }
     state.runDone = false;
@@ -384,8 +384,8 @@ async function startStream(makeFetch) {
 async function resumeIfRunning() {
   if (state.streaming || !state.sessionId) return;
   try {
-    const s = await api(`/api/sessions/${state.sessionId}`);
-    if (s.running) startStream((signal) => fetch(`/api/sessions/${state.sessionId}/attach`, { signal }));
+    const s = await api(`/api/sessions/${encodeURIComponent(state.sessionId)}`);
+    if (s.running) startStream((signal) => fetch(`/api/sessions/${encodeURIComponent(state.sessionId)}/attach`, { signal }));
     else { await openSession(state.sessionId); await loadTree(); setStatus('ready', 'ok'); }
   } catch { setTimeout(resumeIfRunning, 4000); }
 }

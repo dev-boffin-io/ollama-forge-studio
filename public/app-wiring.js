@@ -149,16 +149,16 @@ function renderJobBar() {
   if (!jobs.length) { bar.hidden = true; bar.replaceChildren(); return; }
   bar.hidden = false;
   bar.replaceChildren(...jobs.map((p) => {
-    const pct = p.progress && p.progress.percent != null ? p.progress.percent : null;
+    const pct = p.progress && p.progress.percent != null && Number.isFinite(Number(p.progress.percent)) ? Math.max(0, Math.min(100, Number(p.progress.percent))) : null;   // always a plain number: it is interpolated into HTML
     const el = document.createElement('div');
     el.className = 'job';
     el.innerHTML =
-      `<div class="job-head"><span class="job-dot"></span><b>Running</b><span class="job-time">${fmtElapsed(jobElapsed(p))}</span>` +
-      (pct != null ? `<span class="job-pct">${pct}%</span>` : '') +
+      `<div class="job-head"><span class="job-dot"></span><b>Running</b><span class="job-time">${escapeHtml(fmtElapsed(jobElapsed(p)))}</span>` +
+      (pct != null ? `<span class="job-pct">${Number(pct)}%</span>` : '') +
       (p.progress && p.progress.task ? `<span class="job-task">${escapeHtml(p.progress.task)}</span>` : '') +
       `<button class="btn small ghost" type="button" data-jobkill="${escapeHtml(p.id)}">Stop</button></div>` +
       `<code class="job-cmd">${escapeHtml(p.command)}</code>` +
-      (pct != null ? `<div class="job-bar"><i style="width:${pct}%"></i></div>` : '') +
+      (pct != null ? `<div class="job-bar"><i style="width:${Number(pct)}%"></i></div>` : '') +
       (p.last_line ? `<div class="job-last">${escapeHtml(p.last_line)}</div>` : '');
     return el;
   }));

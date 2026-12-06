@@ -117,3 +117,42 @@ test('isSameOrigin (used by /api/shutdown)', () => {
   assert.equal(g.isSameOrigin({ headers: { host: 'localhost:4310', origin: 'http://evil.example' } }), false);
   assert.equal(g.isSameOrigin({ headers: { host: 'localhost:4310', origin: 'http://evil.example', 'x-studio-client': 'web' } }), true);
 });
+
+test('?token= is accepted on the first PAGE visit only: sets the cookie and redirects to the URL without the token', () => {
+  const g = createGuard({ bindHost: '0.0.0.0' });
+  const host = { host: '192.168.1.20:4310' };
+  const first = run(g, 'GET', '/?token=' + g.token + '&x=1', host);
+  assert.equal(first.ok, true);
+  assert.match(first.setCookie, /studio_token=/);
+  assert.doesNotMatch(first.setCookie, /Secure/);                       // plain HTTP: a Secure cookie would never come back
+  assert.equal(first.redirect, '/?x=1');                                // token gone from the address bar
+  assert.equal(run(g, 'GET', '/', { ...host, cookie: 'studio_token=' + g.token }).redirect, null);
+  // never accepted on API calls, not even for GET
+  assert.equal(run(g, 'GET', '/api/state?token=' + g.token, host).status, 401);
+  assert.equal(run(g, 'POST', '/api/chat?token=' + g.token, { ...host, ...JSON_H }).status, 401);
+  // behind an HTTPS proxy the cookie is marked Secure
+  assert.match(run(g, 'GET', '/?token=' + g.token, { ...host, 'x-forwarded-proto': 'https' }).setCookie, /; Secure/);
+});
+
+test('requireToken: loopback demands a token too (other local users / processes cannot use the API)', () => {
+  const g = createGuard({ bindHost: '127.0.0.1', requireToken: true });
+  assert.equal(g.tokenRequired, true);
+  assert.ok(g.token.length >= 24);
+  assert.equal(run(g, 'GET', '/api/state', { host: 'localhost:4310' }).status, 401);
+  assert.equal(run(g, 'GET', '/api/state', { host: 'localhost:4310', authorization: 'Bearer ' + g.token }).ok, true);
+  // default loopback mode is unchanged
+  assert.equal(createGuard({ bindHost: '127.0.0.1' }).tokenRequired, false);
+  // an explicit token still wins over the generated one
+  assert.equal(createGuard({ bindHost: '127.0.0.1', requireToken: true, token: 'fixed-fixed-fixed-fixed-1' }).token, 'fixed-fixed-fixed-fixed-1');
+});
+
+test('canControl (/api/shutdown): header-less local clients are refused unless token-authenticated', () => {
+  const plain = createGuard({ bindHost: '127.0.0.1' });
+  assert.equal(plain.canControl({ headers: { host: 'localhost:4310' } }), false);                                   // curl / another local process
+  assert.equal(plain.canControl({ headers: { host: 'localhost:4310', 'x-studio-client': 'web' } }), true);          // the studio's own page
+  assert.equal(plain.canControl({ headers: { host: 'localhost:4310', origin: 'http://localhost:4310' } }), true);
+  assert.equal(plain.canControl({ headers: { host: 'localhost:4310', origin: 'http://evil.example' } }), false);
+  const tok = createGuard({ bindHost: '127.0.0.1', requireToken: true });
+  assert.equal(tok.canControl({ headers: { host: 'localhost:4310' } }), true);                                       // already passed check(): has the token
+  assert.equal(tok.canControl({ headers: { host: 'localhost:4310', origin: 'http://evil.example' } }), false);
+});

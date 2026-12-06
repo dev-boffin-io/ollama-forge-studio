@@ -222,14 +222,14 @@
       const [mem, ctx, recent] = await Promise.all([
         api('/api/memory/status'),
         sid ? api('/api/memory/context?session=' + encodeURIComponent(sid)).catch(() => ({ session: null })) : Promise.resolve({ session: null }),
-        api('/api/memory/recent?limit=12' + (ui.memScope === 'session' && sid ? '&scope=session&session=' + sid : '')).catch(() => ({ hits: [] })),
+        api('/api/memory/recent?limit=12' + (ui.memScope === 'session' && sid ? '&scope=session&session=' + encodeURIComponent(sid) : '')).catch(() => ({ hits: [] })),
       ]);
       ui.mem = mem; ui.memCtx = ctx.session; ui.memRecent = recent.hits || [];
       paintMemory(quiet);
     } catch (e) { $('memoryView').innerHTML = `<div class="err">⚠ ${escapeHtml(e.message)}</div>`; }
   }
 
-  const hitHtml = (h) => `<div class="mm-hit"><div class="mm-meta">${h.via ? `<span class="via via-${escapeHtml(h.via)}">${escapeHtml(h.via)}</span>` : ''}<span>${escapeHtml(h.role)}</span><span>${new Date(h.ts).toLocaleString()}</span><a data-open="${escapeHtml(h.sid)}">${escapeHtml(h.sid)}</a>${h.score != null ? `<span>score ${h.score}</span>` : ''}</div><pre>${escapeHtml(h.text)}</pre></div>`;
+  const hitHtml = (h) => `<div class="mm-hit"><div class="mm-meta">${h.via ? `<span class="via via-${escapeHtml(h.via)}">${escapeHtml(h.via)}</span>` : ''}<span>${escapeHtml(h.role)}</span><span>${escapeHtml(new Date(h.ts).toLocaleString())}</span><a data-open="${escapeHtml(h.sid)}">${escapeHtml(h.sid)}</a>${h.score != null ? `<span>score ${Number(h.score)}</span>` : ''}</div><pre>${escapeHtml(h.text)}</pre></div>`;
 
   function paintMemory(quiet) {
     const root = $('memoryView');

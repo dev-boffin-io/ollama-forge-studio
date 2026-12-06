@@ -89,7 +89,8 @@ test('network-facing server (--host 0.0.0.0) requires the token', async (t) => {
   assert.equal((await fetch(base + '/api/state', { headers: { Authorization: 'Bearer wrong' } })).status, 401);
   assert.equal((await fetch(base + '/api/state', { headers: { Authorization: 'Bearer ' + token } })).status, 200);
   const first = await fetch(base + '/?token=' + token, { redirect: 'manual' });
-  assert.equal(first.status, 200);
+  assert.equal(first.status, 302);                                        // cookie is set, then the browser is sent to the URL without the token
+  assert.equal(first.headers.get('location'), '/');
   const cookie = first.headers.get('set-cookie');
   assert.match(cookie, /studio_token=/);
   assert.equal((await fetch(base + '/api/state', { headers: { Cookie: cookie.split(';')[0] } })).status, 200);
