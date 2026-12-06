@@ -48,3 +48,18 @@ test('StudioClient stream parses SSE from a web ReadableStream', async () => {
   await c.stream('/api/chat', { text: 'x' }, { onEvent: (e) => events.push(e) });
   assert.deepEqual(events, [{ type: 'token', text: 'hi' }, { type: 'done' }]);
 });
+
+test('StudioClient sends the access token as a Bearer header on requests, streams and attach', async () => {
+  const seen = [];
+  const body = () => new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: {"type":"done"}\n\n')); c.close(); } });
+  const fetch = async (url, init) => { seen.push(init.headers); return { ok: true, status: 200, text: async () => '{}', body: body() }; };
+  const c = new StudioClient('http://127.0.0.1:4310', fetch, '  tok-123  ');
+  await c.get('/api/state');
+  await c.stream('/api/chat', {}, { onEvent() {} });
+  await c.attach('ses_1', { onEvent() {} });
+  assert.equal(seen.length, 3);
+  for (const h of seen) assert.equal(h.authorization, 'Bearer tok-123');
+  const none = new StudioClient('http://127.0.0.1:4310', fetch);
+  await none.get('/api/state');
+  assert.equal(seen[3].authorization, undefined);
+});

@@ -10,7 +10,7 @@
  *
  * Steps: bundle server.js + lib/*.js into one CommonJS file (tiny built-in bundler, no deps),
  * embed public/* and the bundled examples/{agents,skills,commands,plugins} as SEA assets (+ a manifest, see lib/bundled.js), generate the blob, copy the running `node` binary and inject the blob.
- * Needs Node >= 20.12 (22+ recommended). `postject` is fetched on demand via npx.
+ * Needs Node >= 20.12 (22+ recommended). `postject` (pinned to an exact version) is fetched on demand via npx.
  * SEA cannot cross-compile: run this on each OS you want a binary for (see .github/workflows/release.yml).
  */
 
@@ -235,7 +235,9 @@ fs.copyFileSync(process.execPath, OUT);
 fs.chmodSync(OUT, 0o755);
 if (isMac) spawnSync('codesign', ['--remove-signature', OUT], { stdio: 'inherit' });
 
-const inject = ['--yes', 'postject', OUT, 'NODE_SEA_BLOB', blob,
+// pinned: an unpinned `npx postject` would run whatever was published last, inside the job that builds the release binaries
+const POSTJECT = 'postject@1.0.0-alpha.6';
+const inject = ['--yes', POSTJECT, OUT, 'NODE_SEA_BLOB', blob,
   '--sentinel-fuse', 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2'];
 if (isMac) inject.push('--macho-segment-name', 'NODE_SEA');
 run('npx', inject);

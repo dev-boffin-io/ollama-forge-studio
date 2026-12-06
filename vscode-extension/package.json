@@ -143,6 +143,11 @@
           "default": "http://127.0.0.1:4310",
           "description": "URL of a running Ollama Forge Studio server."
         },
+        "ollamaStudio.token": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Access token of the studio server. Only needed when the server runs with `--require-token` or on a non-loopback `--host` (the token is printed at startup). Falls back to the `OLLAMA_STUDIO_TOKEN` environment variable. Note: VS Code stores this in settings.json in plain text."
+        },
         "ollamaStudio.autoStart": {
           "type": "boolean",
           "default": true,

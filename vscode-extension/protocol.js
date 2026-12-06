@@ -47,11 +47,15 @@ function parseSseText(text) {
 }
 
 class StudioClient {
-  constructor(baseUrl, fetchImpl) {
+  /** token: the studio's access token (printed at startup with --require-token / a LAN --host); sent as `Authorization: Bearer`. */
+  constructor(baseUrl, fetchImpl, token) {
     this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
+    this.token = String(token || '').trim();
     this.fetch = fetchImpl || (typeof fetch === 'function' ? fetch : null);
     if (typeof this.fetch !== 'function') throw new Error('fetch is not available in this runtime');
   }
+
+  authHeaders() { return this.token ? { authorization: 'Bearer ' + this.token } : {}; }
 
   url(pathname) {
     const p = String(pathname || '');
@@ -59,7 +63,7 @@ class StudioClient {
   }
 
   async request(method, pathname, body, opts = {}) {
-    const headers = { accept: 'application/json', ...(opts.headers || {}) };
+    const headers = { accept: 'application/json', ...this.authHeaders(), ...(opts.headers || {}) };
     const init = { method, headers };
     if (body !== undefined) { headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
     if (opts.signal) init.signal = opts.signal;
@@ -85,7 +89,7 @@ class StudioClient {
   async stream(pathname, body, { onEvent, signal } = {}) {
     const res = await this.fetch(this.url(pathname), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...this.authHeaders() },
       body: JSON.stringify(body || {}),
       ...(signal ? { signal } : {}),
     });
@@ -94,7 +98,7 @@ class StudioClient {
 
   async attach(sessionId, { onEvent, signal } = {}) {
     const res = await this.fetch(this.url(`/api/sessions/${encodeURIComponent(sessionId)}/attach`), {
-      headers: { accept: 'text/event-stream' },
+      headers: { accept: 'text/event-stream', ...this.authHeaders() },
       ...(signal ? { signal } : {}),
     });
     return readSse(res, onEvent);

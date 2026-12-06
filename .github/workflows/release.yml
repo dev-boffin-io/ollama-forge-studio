@@ -20,11 +20,22 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # Windows and macOS are where path / process / terminal code differs; Node 20 is the oldest version the build script supports
+    # (long-term memory needs 22.5+ and is a documented no-op below that). Node 20 is informational until it is known to be green.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  node: 22 }
+          - { os: windows-latest, node: 22 }
+          - { os: macos-latest,   node: 22 }
+          - { os: ubuntu-latest,  node: 20, experimental: true }
+    continue-on-error: ${{ matrix.experimental == true }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with: { node-version: 22 }
+        with: { node-version: "${{ matrix.node }}" }
       - run: npm run check
       - run: npm run lint
       - run: npm test
@@ -61,8 +72,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write          # the only place that needs it: attaching binaries to the GitHub release
+      id-token: write          # required by build provenance attestation
+      attestations: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { path: dist, merge-multiple: true }
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: "dist/*"
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with: { files: "dist/*" }

@@ -26,6 +26,7 @@ const ACTIVE_FILE_SNIPPET_LIMIT = 8000;
 
 function settings() { return vscode.workspace.getConfiguration('ollamaStudio'); }
 function configuredUrl() { return String(settings().get('serverUrl') || 'http://127.0.0.1:4310').replace(/\/+$/, ''); }
+function configuredToken() { return String(settings().get('token') || process.env.OLLAMA_STUDIO_TOKEN || '').trim(); }
 function sessionKey() { return 'ollamaStudio.sessionId'; }
 function activeFileKey() { return 'ollamaStudio.attachActiveFile'; }
 
@@ -91,7 +92,7 @@ function withTimeout(promise, ms, label) {
 
 async function healthy(url, timeoutMs = 1500) {
   try {
-    const c = new StudioClient(url);
+    const c = new StudioClient(url, undefined, configuredToken());
     await withTimeout(c.get('/api/health'), timeoutMs, 'health check');
     return true;
   } catch { return false; }
@@ -102,7 +103,7 @@ async function ensureServer() {
   const wanted = configuredUrl();
   if (await healthy(wanted)) {
     baseUrl = wanted;
-    client = new StudioClient(baseUrl);
+    client = new StudioClient(baseUrl, undefined, configuredToken());
     return baseUrl;
   }
   if (settings().get('autoStart') === false) throw new Error(`Ollama Studio is not running at ${wanted}. Start it or enable ollamaStudio.autoStart.`);
@@ -136,7 +137,7 @@ async function ensureServer() {
       child.on('exit', (code) => { if (!url) { clearTimeout(timer); reject(new Error(`the studio exited (${code}).\n${serverOutput.slice(-2000)}`)); } });
     });
     baseUrl = await found;
-    client = new StudioClient(baseUrl);
+    client = new StudioClient(baseUrl, undefined, configuredToken());
     child.on('exit', () => { if (serverProc === child) { serverProc = null; client = null; } });
     return baseUrl;
   })().finally(() => { starting = null; });

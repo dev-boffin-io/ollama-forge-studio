@@ -17,6 +17,7 @@ Docker sandbox all behave exactly as they do in the browser UI.
   with each message.
 - Agent and model pickers populated from the running server.
 - Streaming tokens, thinking output, tool calls/results and subagent events.
+- Works with token-protected servers (`--require-token`, LAN `--host`): set `ollamaStudio.token` (or the `OLLAMA_STUDIO_TOKEN` environment variable).
 - Permission prompts (once / always / reject) and agent questions inside VS Code.
 - `Ollama Studio: Send Selection to Chat` (also in the editor context menu) inserts the current selection or line as a
   fenced code block into every open chat view.
