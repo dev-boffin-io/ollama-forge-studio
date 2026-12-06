@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Security hardening (review follow-up)
+
+- **New:** `--require-token` / `OLLAMA_STUDIO_REQUIRE_TOKEN=1` demands the access token on loopback too (other local users / processes can no longer use the API).
+- **Change:** `?token=` is accepted on the first page visit only. It sets the cookie and redirects to the URL without the token (it is no longer valid on `/api/` calls). The cookie is `Secure` behind an HTTPS proxy.
+- **Change:** `POST /api/shutdown` refuses clients that are neither the UI (`X-Studio-Client`), nor same-origin, nor token-authenticated, so a bare `curl` from another local process cannot stop the server.
+- **Change:** the startup output now says that the LAN mode is plain HTTP.
+- **Fix:** the lint missed `innerHTML` statements that continue on the next lines and treated `truncate()` as a sanitiser. It now checks the whole statement and nested templates, and also requires `encodeURIComponent` for values put into `/api/` URLs. The UI code it flagged was fixed (numbers wrapped in `Number()`, text in `escapeHtml()`, ids URL-encoded).
+- **Fix:** the run replay buffer was bounded by event count only; it is now also bounded by size (64 MB, `OLLAMA_STUDIO_MAX_REPLAY_MB`).
+- **Fix:** four silent `catch {}` blocks now log at debug level.
+- **VS Code:** new `ollamaStudio.token` setting; the extension works against token-protected servers.
+- **Build / CI:** `postject` pinned to `1.0.0-alpha.6`; releases include `SHA256SUMS.txt`; the check job runs on Linux, Windows and macOS (Node 22) plus Node 20 as informational; Dependabot for Actions; `npm run test:coverage`; issue / PR templates; `CONTRIBUTING.md`.
+
 ### Studio data folder (`.studio/…`)
 
 - **Fix:** the agent addresses its data folder as `.studio/…` (file tools resolve that alias to `~/.studio/<project>-<hash>/…`), but a shell does not, so `unzip .studio/uploads/x.zip` looked inside the project and failed. Commands that run on the host now have a standalone `.studio` / `./.studio` word rewritten to the real folder (after the permission check; `~/.studio`, `$HOME/.studio`, `foo/.studio` are untouched).
@@ -33,7 +45,8 @@
 - **Fix:** a handoff to a busy agent was silently lost. It is now parked in the member's `pending` list (persisted, max 20) and delivered merged when that agent finishes.
 - **Fix:** aborting a run no longer triggers `on: any` links (`any` = done or failed); new `on: aborted` link type. An aborted member's parked handoffs are discarded with a visible `lastError`.
 - **New:** `fleet.maxChainRuns` (default 12): at most that many model runs per dispatched task, whatever the link graph looks like.
-- **New:** path claims between agents running at the same time (`lib/locks.js`): the first agent that changes a file owns it until its run ends. Without per-agent git worktrees this prevents silent overwrites.
+- **New:** path claims between agents running at the same time (`lib/locks.js`): the first agent that changes a file owns it until its run ends.
+- **New (opt-in):** per-subagent git worktree isolation (`config.workflow.isolateWorktrees`, `lib/worktree.js`, `/api/worktrees*`): when enabled on a git repo, each subagent runs in a detached worktree under `~/.studio/<project>/worktrees/<sessionId>/`. Disabled by default to avoid changing existing workflows.
 - **Fix:** a damaged `fleets.json` is copied to `fleets.json.broken` instead of being overwritten by the next save.
 - UI: handoff condition `when done or failed` / `when aborted`; member cards show waiting handoffs.
 
