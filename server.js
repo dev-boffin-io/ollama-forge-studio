@@ -41,6 +41,7 @@ const trust = require('./lib/trust');
 const recall = require('./lib/recall');
 const { bus, TYPES } = require('./lib/events');
 const { FleetManager } = require('./lib/agents');
+const worktree = require('./lib/worktree');
 
 // A bug in one request/tool must never take the whole studio (and a running agent) down: log it and keep serving.
 let crashCount = 0;
@@ -51,7 +52,7 @@ process.on('exit', () => { try { plugins.unload(); } catch { /* shutting down */
 /* ---------- CLI:  ollama-forge-studio [dir] [--port N] [--host H] [-c | --continue] [-s ID] [--agent NAME] ---------- */
 
 function parseArgs(argv) {
-  const o = { dir: null, port: Number(process.env.PORT || 4310), host: process.env.HOST || '127.0.0.1', cont: false, session: null, agent: null, trust: false, allowHosts: [], allowOrigins: [] };
+  const o = { dir: null, port: Number(process.env.PORT || 4310), host: process.env.HOST || '127.0.0.1', cont: false, session: null, agent: null, trust: false, requireToken: /^(1|true|yes)$/i.test(process.env.OLLAMA_STUDIO_REQUIRE_TOKEN || ''), allowHosts: [], allowOrigins: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--port' || a === '-p') o.port = Number(argv[++i]);
@@ -61,10 +62,11 @@ function parseArgs(argv) {
     else if (a === '--session' || a === '-s') o.session = argv[++i];
     else if (a === '--agent') o.agent = argv[++i];
     else if (a === '--trust') o.trust = true;
+    else if (a === '--require-token') o.requireToken = true;
     else if (a === '--allow-host') o.allowHosts.push(argv[++i]);
     else if (a === '--allow-origin') o.allowOrigins.push(argv[++i]);
     else if (a === '-h' || a === '--help') {
-      console.log('usage: ollama-forge-studio [dir] [--port N] [--host H] [-c|--continue] [-s <session-id>] [--agent <name>] [--trust] [--allow-host NAME] [--allow-origin URL]');
+      console.log('usage: ollama-forge-studio [dir] [--port N] [--host H] [-c|--continue] [-s <session-id>] [--agent <name>] [--trust] [--require-token] [--allow-host NAME] [--allow-origin URL]');
       process.exit(0);
     } else if (!a.startsWith('-') && !o.dir) o.dir = a;
   }
@@ -72,10 +74,11 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv.slice(2));
-// Access control (see lib/guard.js): loopback = Host/Origin checks; any other --host = access token required.
+// Access control (see lib/guard.js): loopback = Host/Origin checks (add --require-token for a token there too); any other --host = access token required.
 const guard = createGuard({
   bindHost: args.host,
   token: process.env.OLLAMA_STUDIO_TOKEN || '',
+  requireToken: args.requireToken,
   extraHosts: [...String(process.env.OLLAMA_STUDIO_ALLOWED_HOSTS || '').split(','), ...args.allowHosts],
   extraOrigins: [...String(process.env.OLLAMA_STUDIO_ALLOWED_ORIGINS || '').split(','), ...args.allowOrigins],
 });
@@ -294,8 +297,8 @@ async function handleRunControlApi(req, res, url, method, pathname) {
   }
 
   if (pathname === '/api/shutdown' && method === 'POST') {
-    // refuse cross-site requests so a random web page can't stop the studio (same rule as the guard: UI header, or matching Origin)
-    if (!guard.isSameOrigin(req)) return sendJson(res, 403, { error: 'forbidden' });
+    // refuse cross-site requests AND header-less local clients (curl, other processes) unless token-authenticated: only the studio's own page may stop it
+    if (!guard.canControl(req)) return sendJson(res, 403, { error: 'forbidden' });
     sendJson(res, 200, { ok: true });
     console.log('shutdown requested from the UI');
     setTimeout(() => process.exit(0), 150);   // 'exit' hooks stop background processes, MCP and LSP children
@@ -522,11 +525,20 @@ const sse = (res, ev) => {
   try { if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(ev)}\n\n`); } catch (e) { log.debug('server', 'client stream write failed', e); }
 };
 
+const MAX_REPLAY_BYTES = (Number(process.env.OLLAMA_STUDIO_MAX_REPLAY_MB) || 64) * 1048576;
+const eventSize = (e) => { try { return 64 + JSON.stringify(e).length; } catch { return 64; } };
+
 function publish(run, ev) {
   const last = run.events[run.events.length - 1];
-  if (last && (ev.type === 'token' || ev.type === 'thinking') && last.type === ev.type) last.text += ev.text; // coalesce for replay
-  else run.events.push({ ...ev });
-  if (run.events.length > 30000) run.events.splice(0, 5000);
+  if (last && (ev.type === 'token' || ev.type === 'thinking') && last.type === ev.type) { last.text += ev.text; run.evBytes = (run.evBytes || 0) + String(ev.text || '').length; } // coalesce for replay
+  else { run.events.push({ ...ev }); run.evBytes = (run.evBytes || 0) + eventSize(ev); }
+  // bound the replay buffer by count AND by size (a few huge tool outputs must not pin hundreds of MB)
+  if (run.events.length > 30000 || run.evBytes > MAX_REPLAY_BYTES) {
+    const drop = Math.max(1, Math.min(5000, Math.ceil(run.events.length / 6)));
+    for (const gone of run.events.splice(0, drop)) run.evBytes -= eventSize(gone);
+    while (run.evBytes > MAX_REPLAY_BYTES && run.events.length > 1) run.evBytes -= eventSize(run.events.shift());
+    run.evBytes = Math.max(0, run.evBytes);
+  }
   for (const r of run.subs) sse(r, ev);
 }
 
@@ -578,7 +590,7 @@ async function handleChat(req, res) {
  * wake-up turn started by the studio itself: the browser then attaches via /api/sessions/:id/attach).
  */
 function launchRun({ session, config, agent, model, text, att, res, wake = false, wakeDisplay }) {
-  const run = { id: session.id, ac: new AbortController(), events: [], subs: new Set(), base: null };
+  const run = { id: session.id, ac: new AbortController(), events: [], subs: new Set(), base: null, evBytes: 0 };
   running.set(session.id, run);
   if (res) subscribe(run, res, { attach: false });
   const emit = (ev) => publish(run, ev);
@@ -831,6 +843,18 @@ async function handleDashboardApi(req, res, url) {
     return true;
   }
 
+  if (pathname === '/api/worktrees' && method === 'GET') {
+    sendJson(res, 200, { worktrees: await worktree.listWorktrees(), root: cfg.getWorkDir() });
+    return true;
+  }
+  if (pathname === '/api/worktrees/cleanup' && method === 'POST') {
+    const b = await readBody(req);
+    const id = String(b.sessionId || b.id || '');
+    if (!id) return sendJson(res, 400, { error: 'sessionId is required' });
+    sendJson(res, 200, await worktree.removeWorktree(id));
+    return true;
+  }
+
   if (pathname === '/api/memory/status' && method === 'GET') {
     recall.configure(cfg.loadConfig());
     sendJson(res, 200, recall.stats());
@@ -889,6 +913,7 @@ const server = http.createServer(async (req, res) => {
   try { verdict = guard.check(req, url); } catch (e) { log.warn('guard', `${req.method} ${url.pathname}: request guard failed`, e); return sendJson(res, 400, { error: 'bad request' }); }
   if (!verdict.ok) { log.warn('guard', `${req.method} ${url.pathname} refused: ${verdict.error}`); return sendJson(res, verdict.status, { error: verdict.error }); }
   if (verdict.setCookie) res.setHeader('Set-Cookie', verdict.setCookie);
+  if (verdict.redirect) { res.writeHead(302, { Location: verdict.redirect, 'Cache-Control': 'no-store' }); return res.end(); }   // first visit with ?token=: cookie set, token removed from the URL
   try {
     if (url.pathname === '/api/chat' && req.method === 'POST') return await handleChat(req, res);
     const att = url.pathname.match(/^\/api\/sessions\/(ses_[a-z0-9]+)\/attach$/);
@@ -949,7 +974,10 @@ async function resolveProjectTrust(dir) {
       const shownHost = /^(0\.0\.0\.0|::)$/.test(args.host) ? 'localhost' : args.host;
       const tokenPart = guard.tokenRequired ? `/?token=${guard.token}` : '';
       console.log(`               url: http://${shownHost}:${server.address().port}${tokenPart}${startup.sessionId ? `   (resuming ${startup.sessionId})` : ''}`);
-      if (guard.tokenRequired) console.log('        access: a token is required because the server is reachable from other machines (keep that URL private)');
+      if (guard.tokenRequired) {
+        console.log(`        access: a token is required${guard.loopback ? ' (--require-token)' : ' because the server is reachable from other machines'}; open the URL above once, the token is then kept in a cookie and removed from the address bar (keep that URL private)`);
+        if (!guard.loopback) console.log('       network: this is plain HTTP, so the token and the chat travel unencrypted on your network; prefer an SSH tunnel or an HTTPS reverse proxy (see SECURITY.md)');
+      }
       else if (!process.env.OLLAMA_STUDIO_ALLOWED_HOSTS && !args.allowHosts.length) console.log('        access: loopback only (Host/Origin checked); use --host 0.0.0.0 for LAN access (then a token is required)');
       if (!sandbox.enabled(cfg.loadConfig())) console.log('        sandbox: off, shell commands run directly on this machine (set "sandbox": true in config.json to isolate them in Docker)');
       const [maj, min] = process.versions.node.split('.').map(Number);
