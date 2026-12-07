@@ -13,15 +13,15 @@ const nextExit = (id) => new Promise((resolve) => {
 });
 
 test('background process: exit event carries session, exit code, output tail and log file', async () => {
-  const r = await procs.startBackground("sleep 3; echo 'line one'; echo 'line two'; exit 3", { sessionId: 'ses_test' });
+  const r = await procs.startBackground(process.execPath + " -e \"setTimeout(()=>{console.log('line one'); console.log('line two'); process.exit(3);}, 2500)\"", { sessionId: 'ses_test' });
   assert.equal(r.running, true);
   assert.equal(r.session_id, 'ses_test');
   const info = await nextExit(r.id);
   assert.equal(info.sessionId, 'ses_test');
   assert.equal(info.exitCode, 3);
   assert.equal(info.killed, false);
-  assert.match(info.tail, /line one\nline two$/);
-  assert.ok(info.durationMs >= 2500);
+  assert.match(info.tail, /line one[\r\n]+line two$/);
+  assert.ok(info.durationMs >= 2000);
   assert.ok(fs.existsSync(info.logFile));
   const log = fs.readFileSync(info.logFile, 'utf8');
   assert.match(log, /line two/);
@@ -56,26 +56,26 @@ test('kill() marks the process as killed (so it never wakes the agent) and the e
 });
 
 test('progress is parsed from Gradle / percent / [n/m] output without any model', async () => {
-  const r = await procs.startBackground("echo '> Task :app:compileDebugKotlin'; echo 'downloading 45% done'; sleep 3", { sessionId: 'ses_p' });
-  await new Promise((res) => setTimeout(res, 300));
+  const r = await procs.startBackground(process.execPath + " -e \"console.log('> Task :app:compileDebugKotlin'); console.log('downloading 45% done'); setTimeout(()=>{},3000)\"", { sessionId: 'ses_p' });
+  await new Promise((res) => setTimeout(res, 400));
   let p = procs.list().find((x) => x.id === r.id);
-  assert.equal(p.progress.task, ':app:compileDebugKotlin');
-  assert.equal(p.progress.percent, 45);
+  assert.equal(p.progress && p.progress.task, ':app:compileDebugKotlin');
+  assert.equal(p.progress && p.progress.percent, 45);
   assert.equal(p.last_line, 'downloading 45% done');
   procs.kill(r.id);
-  const r2 = await procs.startBackground("echo '[3/12] CC foo.o'; sleep 3", { sessionId: 'ses_p' });
-  await new Promise((res) => setTimeout(res, 300));
+  const r2 = await procs.startBackground(process.execPath + " -e \"console.log('[3/12] CC foo.o'); setTimeout(()=>{},3000)\"", { sessionId: 'ses_p' });
+  await new Promise((res) => setTimeout(res, 400));
   p = procs.list().find((x) => x.id === r2.id);
-  assert.equal(p.progress.percent, 25);
+  assert.equal(p.progress && p.progress.percent, 25);
   procs.kill(r2.id);
 });
 
 test('carriage-return progress bars and ANSI colours are handled', async () => {
-  const r = await procs.startBackground("printf '\\033[32m> Task :x\\033[0m\\n10%%\\r50%%\\r75%%\\n'; sleep 3", { sessionId: 'ses_p' });
-  await new Promise((res) => setTimeout(res, 300));
+  const r = await procs.startBackground(process.execPath + " -e \"process.stdout.write('\\u001b[32m> Task :x\\u001b[0m\\n10%\\r50%\\r75%\\n'); setTimeout(()=>{},3000)\"", { sessionId: 'ses_p' });
+  await new Promise((res) => setTimeout(res, 400));
   const p = procs.list().find((x) => x.id === r.id);
-  assert.equal(p.progress.task, ':x');
-  assert.equal(p.progress.percent, 75);
+  assert.equal(p.progress && p.progress.task, ':x');
+  assert.equal(p.progress && p.progress.percent, 75);
   procs.kill(r.id);
 });
 

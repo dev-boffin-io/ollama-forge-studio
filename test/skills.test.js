@@ -22,7 +22,7 @@ test('loadSkills: finds SKILL.md folders from project and studio dirs', () => {
   assert.ok(all['commit-style']);
   assert.equal(all['commit-style'].description, 'Write good commit messages');
   assert.equal(all['commit-style'].content, 'Use a imperative mood.');
-  assert.equal(all['commit-style'].base, proj);
+  assert.equal(fs.realpathSync(all['commit-style'].base), fs.realpathSync(proj));
   assert.ok(all.deploy);
 
   // a SKILL.md without a name is ignored
